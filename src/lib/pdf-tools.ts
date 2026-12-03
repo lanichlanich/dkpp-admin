@@ -14,42 +14,11 @@ export class PdfToolError extends Error {
   constructor(message: string, status = 400) { super(message); this.status = status; }
 }
 
-const documentTitles = [
-  [/\bPENETAPAN ANGKA KREDIT\b|\bPAK INTEGRASI\b/i, "Penetapan Angka Kredit"],
-  [/\bKENAIKAN GAJI BERKALA\b|\bSK KGB\b/i, "Kenaikan Gaji Berkala"],
-  [/\bSURAT TUGAS\b/i, "Surat Tugas"], [/\bSURAT PERINTAH\b/i, "Surat Perintah"],
-  [/\bSURAT KETERANGAN\b/i, "Surat Keterangan"], [/\bSURAT PENGANTAR\b/i, "Surat Pengantar"],
-  [/\bSURAT UNDANGAN\b|^UNDANGAN\b/i, "Undangan"], [/\bBERITA ACARA\b/i, "Berita Acara"],
-  [/\bDAFTAR HADIR\b/i, "Daftar Hadir"], [/\bSURAT KEPUTUSAN\b|^KEPUTUSAN\b/i, "Surat Keputusan"],
-  [/\bTRANSKRIP NILAI\b/i, "Transkrip Nilai"], [/\bIJAZAH\b/i, "Ijazah"],
-  [/\bSERTIFIKAT\b/i, "Sertifikat"], [/\bPIAGAM\b/i, "Piagam"],
-  [/\bKARTU TANDA PENDUDUK\b/i, "KTP"], [/\bKARTU KELUARGA\b/i, "Kartu Keluarga"],
-] as const;
-const short = (value: string, size: number) => [...value.normalize("NFC").replace(/[^\p{L}\p{M}\p{N} .&'’()-]+/gu, " ").replace(/\s+/g, " ").trim().replace(/^[. -]+|[. -]+$/g,"" )].slice(0, size).join("").trim();
-const titleCase = (value: string) => value === value.toUpperCase() && value.length > 5 ? value.toLocaleLowerCase("id-ID").replace(/(^|[\s-])\p{L}/gu, m => m.toLocaleUpperCase("id-ID")) : value;
-const label = /^(?:nama(?:\s+lengkap|\s+pegawai)?|atas\s+nama)\s*[:：]\s*(.*)$/i;
-function describe(text: string) {
-  const lines = text.split(/[\r\n\f]+/).map(line => line.trim()).filter(Boolean).slice(0, 55);
-  const title = lines.slice(0, 18).flatMap(line => {
-    const known = documentTitles.find(([pattern]) => pattern.test(line.replace(/\s+/g, " ")));
-    return known ? [known[1]] : [];
-  })[0] ?? "";
-  const heading = lines.slice(0, 12).find(line => /^(?:laporan|proposal|notulen|agenda|rencana|rekapitulasi|daftar|pedoman|panduan|ringkasan|kontrak|perjanjian|surat|bukti|kuitansi|faktur|invoice)\s+\p{L}/iu.test(line));
-  const people = new Map<string,string>();
-  // Do not infer a subject from the author metadata, letterhead or signature block.
-  // A roster / report can mention people without being issued in their name.
-  if (!/^(?:Undangan|Daftar Hadir|Kartu Keluarga|Berita Acara)$/.test(title) && (title || !heading)) {
-    for (const line of lines) {
-      if (/^(?:yang bertanda tangan|ditandatangani|mengetahui|disahkan oleh|hormat kami|kepala dinas\b)/i.test(line) && people.size) break;
-      const match = label.exec(line) ?? /^(?:diberikan|dianugerahkan|diserahkan)\s+kepada\s*[:：]?\s+(.+)$/i.exec(line);
-      if (!match) continue;
-      const value = match[1].split(/\s{2,}|\s+(?:NIP|NIK|Jabatan)\s*[:：]/i)[0].trim();
-      if (!/^[\p{L}\p{M}][\p{L}\p{M} .'’,-]{1,54}$/u.test(value) || /^(?:pemerintah|dinas|kabupaten|kecamatan|pt |cv |tim |kelompok|sekolah|bupati|kepala |ketua |sekretaris )/i.test(value)) continue;
-      const person = titleCase(short(value, 54));
-      if (person) people.set(person.toLocaleLowerCase("id-ID"), person);
-    }
-  }
-  return { title: title || titleCase(short(heading ?? "", 54)), person: people.size === 1 ? [...people.values()][0] : "", ambiguous: people.size > 1 };
+function sourceStem(filename: string) {
+  const stem = filename.split(/[/\\]/).at(-1) ?? "";
+  return [...stem.trim().replace(/\.pdf$/i, "").normalize("NFC")
+    .replace(/[^\p{L}\p{M}\p{N} .&'’()_-]+/gu, " ").replace(/\s+/g, " ").trim()]
+    .slice(0, 56).join("").replace(/^[. -]+|[. -]+$/g, "") || "Dokumen";
 }
 
 function ranges(value: string, count: number) {
@@ -58,7 +27,7 @@ function ranges(value: string, count: number) {
   const used = new Set<number>();
   return parts.map(part => {
     const segments = part.split(",");
-    let firstPage = 0, secondPage = 0, total = 0;
+    let firstPage = 0, total = 0;
     const normalized = segments.map(segment => {
       const match = /^(\d{1,3})(?:\s*-\s*(\d{1,3}))?$/.exec(segment.trim());
       if (!match) throw new PdfToolError("Gunakan rentang halaman seperti 1-3,5; 7-9.");
@@ -68,14 +37,13 @@ function ranges(value: string, count: number) {
         if (used.has(p)) throw new PdfToolError(`Halaman ${p} dipilih lebih dari sekali.`);
         used.add(p);
         if (total === 0) firstPage = p;
-        if (total === 1) secondPage = p;
         total++;
       }
       return first === last ? `${first}` : `${first}-${last}`;
     });
     const range = normalized.join(",");
     const label = range.length <= 24 ? range : `${firstPage} dst (${total} halaman)`;
-    return { first: firstPage, last: secondPage === firstPage + 1 ? secondPage : firstPage, count: total, range, label };
+    return { count: total, range, label };
   });
 }
 
@@ -130,18 +98,6 @@ export async function processPdf(operation: PdfTool["operation"], files: File[],
       throw new PdfToolError("PDF tidak dapat dibaca, rusak, atau terlalu kompleks.", 422);
     }
   };
-  const extract = async (path: string, first: number, last: number) => {
-    let text = "";
-    try {
-      text = await run("pdftotext", ["-f", `${first}`, "-l", `${last}`, "-layout", path, "-"], 3_000);
-      if (text.replace(/[^\p{L}]/gu, "").length < 16) {
-        await run("pdftoppm", ["-f", `${first}`, "-l", `${first}`, "-scale-to", "1900", "-singlefile", "-png", path, "ocr"], 4_000);
-        text = await run("tesseract", ["ocr.png", "stdout", "-l", "ind+eng", "--psm", "6"], 6_000);
-      }
-    } catch { signal.throwIfAborted(); /* The result can still be named manually. */ }
-    return describe(text);
-  };
-  const nameFor = (title: string, person: string, suffix = "") => `${title}${person ? ` - ${person}` : ""}${suffix}.pdf`;
   let produced = 0;
   const output = async (path: string, pages: number, name: string, originalSize?: number) => {
     const size = (await stat(path)).size;
@@ -167,32 +123,23 @@ export async function processPdf(operation: PdfTool["operation"], files: File[],
     const source = sources[0];
     if (operation === "merge") {
       const orderedPages = mergeArgs(sources, options.order);
-      const descriptors = [];
-      for (const item of sources) descriptors.push(await extract(item.path, 1, Math.min(item.pages, 2)));
-      const titles = [...new Set(descriptors.map(item => item.title).filter(Boolean))];
-      const identified = descriptors[0].person;
-      const person = identified && descriptors.every(item => item.person.toLowerCase() === identified.toLowerCase()) ? identified : "";
-      const title = titles.length === 1 ? titles[0] : titles.length === 2 ? short(titles.join(" dan "), 64) : "Gabungan Dokumen";
       await run("qpdf", ["--empty", "--pages", ...orderedPages, "--", "merged.pdf"], 20_000);
-      return [await output(join(dir, "merged.pdf"), totalPages, nameFor(title, person))];
+      return [await output(join(dir, "merged.pdf"), totalPages, "Gabungan Dokumen.pdf")];
     }
     const selection = operation === "split" ? ranges(options.ranges ?? "", source.pages) : [];
-    const descriptor = await extract(source.path, 1, Math.min(source.pages, 2));
+    const stem = sourceStem(files[0].name);
     if (operation === "split") {
       const results = [];
       for (const [i, part] of selection.entries()) {
-        const detail = part.first === 1 && part.last === 2 ? descriptor : await extract(source.path, part.first, Math.min(part.last, part.first + 1));
-        const sameDocument = !detail.title || detail.title === descriptor.title;
-        const person = detail.person || (sameDocument && !detail.ambiguous ? descriptor.person : "");
         const path = `part-${i}.pdf`;
         await run("qpdf", ["--empty", "--pages", source.path, part.range, "--", path]);
-        results.push(await output(join(dir,path), part.count, nameFor(detail.title || descriptor.title || "Dokumen", person, ` - Hal ${part.label}`)));
+        results.push(await output(join(dir,path), part.count, `${stem} - Hal ${part.label}.pdf`));
       }
       return results;
     }
     const target = profile === "target1mb";
     const original = join(dir, source.path);
-    const name = nameFor(descriptor.title || "Dokumen", descriptor.person);
+    const name = `${stem} - Kompres.pdf`;
     if (target && source.size < PDF_TARGET_ONE_MB) return [await output(original, source.pages, name, source.size)];
     const attempts = target ? [140, 105, 80, 60, 45] : [0];
     for (const dpi of attempts) {

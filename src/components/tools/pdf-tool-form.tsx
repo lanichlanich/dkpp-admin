@@ -149,7 +149,7 @@ export function PdfToolForm({ tool, canViewDocuments = false }: { tool: PdfTool;
         {tool.operation === "compress" && <div className="space-y-2"><label htmlFor="pdf-profile" className="text-sm font-medium">Tingkat kompresi</label><select id="pdf-profile" className="block min-h-10 w-full rounded-md border bg-background px-3 text-sm focus-visible:outline-2" value={profile} aria-describedby={profile === "target1mb" ? "pdf-target-help" : undefined} onChange={event => { setProfile(event.target.value); setResults([]); }}><option value="balanced">Seimbang — pertahankan keterbacaan</option><option value="small">Lebih kecil — kualitas gambar lebih rendah</option><option value="target1mb">Di bawah 1 MB</option></select>{profile === "target1mb" && <p id="pdf-target-help" className="text-xs text-muted-foreground">Resolusi gambar dapat turun untuk mencapai target. Periksa keterbacaan hasil sebelum digunakan.</p>}</div>}
         <Button type="submit" disabled={busy || !canSubmit}>{busy && <LoaderCircle className="animate-spin" aria-hidden="true" />}{busy ? "Sedang memproses…" : tool.action}</Button>
       </fieldset>
-      {busy && <p role="status" className="mt-3 text-sm text-muted-foreground">Membaca dokumen dan menyiapkan nama hasil…</p>}
+      {busy && <p role="status" className="mt-3 text-sm text-muted-foreground">Memproses PDF…</p>}
       {error && <p role="alert" className="mt-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900">{error}</p>}
     </form>
     {results.length > 0 && <section aria-labelledby="pdf-results" className="space-y-3 rounded-xl border bg-card p-4 sm:p-6">

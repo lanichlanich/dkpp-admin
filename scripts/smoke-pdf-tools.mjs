@@ -31,7 +31,7 @@ try {
   const b = await pdf('scan002.pdf','SURAT TUGAS\nNama : Rina Pratama\nAgenda kedua');
   const c = await pdf('scan003.pdf','IJAZAH\nNama : Dewi Lestari');
   const [merged] = await processPdf('merge', [b,a]);
-  assert.equal(merged.name,'Surat Tugas - Rina Pratama.pdf');
+  assert.equal(merged.name,'Gabungan Dokumen.pdf');
   assert.equal(merged.pages,3);
   const [reordered] = await processPdf('merge', [a,b], { order: [[0,2],[1,1],[0,1]] });
   assert.match(await text(reordered,1),/Lampiran pertama/);
@@ -45,9 +45,9 @@ try {
   assert.match(await text(selected,2),/Lampiran ketiga/);
   assert.match(await text(merged,1),/Agenda kedua/);
   assert.match(await text(merged,3),/Lampiran pertama/);
-  assert.equal((await processPdf('merge',[a,c]))[0].name,'Surat Tugas dan Ijazah.pdf');
+  assert.equal((await processPdf('merge',[a,c]))[0].name,'Gabungan Dokumen.pdf');
   const parts = await processPdf('split',[a],{ranges:'2; 1'});
-  assert.deepEqual(parts.map(p=>p.name),['Surat Tugas - Rina Pratama - Hal 2.pdf','Surat Tugas - Rina Pratama - Hal 1.pdf']);
+  assert.deepEqual(parts.map(p=>p.name),['scan001 - Hal 2.pdf','scan001 - Hal 1.pdf']);
   assert.match(await text(parts[0],1),/Lampiran pertama/);
   assert.deepEqual((await processPdf('split',[a],{ranges:'1-2'})).map(p=>p.pages),[2]);
   await assert.rejects(processPdf('split',[a],{ranges:'1-2;2'}),/lebih dari sekali/);
@@ -63,6 +63,11 @@ try {
   scan.addPage([595,842]).drawImage(image,{x:0,y:0,width:595,height:842});
   const original = new File([await scan.save()],'scan.pdf');
   const [alreadySmall] = await processPdf('compress',[a],{profile:'target1mb'});
+  assert.equal(alreadySmall.name,'scan001 - Kompres.pdf');
+  const unicode = await pdf('Laporan café.PDF','Isi bukan nama hasil');
+  assert.equal((await processPdf('compress',[unicode],{profile:'target1mb'}))[0].name,'Laporan café - Kompres.pdf');
+  const emptyStem = await pdf('---.pdf','Isi bukan nama hasil');
+  assert.equal((await processPdf('split',[emptyStem],{ranges:'1'}))[0].name,'Dokumen - Hal 1.pdf');
   assert.deepEqual(alreadySmall.bytes, Buffer.from(await a.arrayBuffer()));
   const scanBytes = Buffer.from(await original.arrayBuffer());
   const xref = scanBytes.lastIndexOf('startxref');
@@ -86,8 +91,8 @@ try {
   assert.ok(tooDetailed.size >= 1_000_000 && tooDetailed.size < 20 * 1024 * 1024);
   await assert.rejects(processPdf('compress',[tooDetailed],{profile:'target1mb'}), error => error.status === 422 && /di bawah 1 MB/.test(error.message));
   const [compressed] = await processPdf('compress',[original]);
-  assert.equal(compressed.name,'Surat Keterangan - Rina Pratama.pdf');
+  assert.equal(compressed.name,'scan - Kompres.pdf');
   assert.equal(compressed.pages,1);
   assert.ok(compressed.bytes.length < original.size, `${compressed.bytes.length} should be smaller than ${original.size}`);
-  console.log('PASS PDF tools: merge order, separate split and ranges, readable PDFs, OCR naming, strict 1 MB success and failure, real compression, malformed input and TTE guard');
+  console.log('PASS PDF tools: merge order, separate split and ranges, readable PDFs, filenames without OCR, strict 1 MB success and failure, real compression, malformed input and TTE guard');
 } finally { await rm(dir,{recursive:true,force:true}); }

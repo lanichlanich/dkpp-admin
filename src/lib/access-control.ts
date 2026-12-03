@@ -1,4 +1,4 @@
-import { PDF_DOCUMENTS_MENU, PDF_DOCUMENTS_PATH, pdfTools } from "@/lib/pdf-tools-config";
+import { PDF_DOCUMENTS_FALLBACK_TOOL, PDF_DOCUMENTS_MENU, PDF_DOCUMENTS_PATH, pdfTools } from "@/lib/pdf-tools-config";
 
 export const MENU_CATALOG = [
   { id: "dashboard", label: "Dashboard", group: "Utama", path: "/dashboard" },
@@ -41,9 +41,11 @@ export function canAccessMenu(user: AccessUser, menu: string) {
 export function canAccessPath(user: AccessUser, path: string) {
   if (path === "/dashboard/profile" || path === "/dashboard/akses") return true;
   if (path === "/dashboard/manajemen-user") return user.isAdministrator;
+  if (path === `/dashboard/tools/${PDF_DOCUMENTS_FALLBACK_TOOL}` && canAccessMenu(user, PDF_DOCUMENTS_MENU)) return true;
   const menu = MENU_CATALOG.find(item => path === item.path || (item.id !== "dashboard" && path.startsWith(`${item.path}/`)));
   return Boolean(menu && canAccessMenu(user, menu.id));
 }
 export function landingPath(user: AccessUser) {
-  return MENU_CATALOG.find(menu => canAccessMenu(user, menu.id))?.path ?? "/dashboard/akses";
+  const menu = MENU_CATALOG.find(menu => canAccessMenu(user, menu.id));
+  return menu?.id === PDF_DOCUMENTS_MENU ? `/dashboard/tools/${PDF_DOCUMENTS_FALLBACK_TOOL}` : menu?.path ?? "/dashboard/akses";
 }

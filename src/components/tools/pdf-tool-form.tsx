@@ -1,11 +1,11 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Download, FileText, LoaderCircle, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { PDF_DOCUMENTS_PATH, PDF_TOOLS_MAX_BYTES, PDF_TOOLS_MAX_FILES, PDF_TOOLS_MAX_PAGES, type PdfTool } from "@/lib/pdf-tools-config";
+import { PDF_DOCUMENTS_ANCHOR, PDF_TOOLS_MAX_BYTES, PDF_TOOLS_MAX_FILES, PDF_TOOLS_MAX_PAGES, type PdfTool } from "@/lib/pdf-tools-config";
 import { PdfPagePreviewGrid, PdfPreviewLoading, usePdfPagePreview, type PdfPageThumbnail } from "./pdf-page-preview";
 import { encodeMergePageOrder, encodeSplitRanges, movePdfPage, PDF_SPLIT_MAX_OUTPUTS, type SplitPageMode } from "./pdf-page-selection";
 
@@ -14,6 +14,7 @@ const size = (bytes: number) => bytes < 1024 ** 2 ? `${Math.round(bytes / 1024)}
 const basename = (name: string) => name.replace(/\.pdf$/i, "");
 
 export function PdfToolForm({ tool, canViewDocuments = false }: { tool: PdfTool; canViewDocuments?: boolean }) {
+  const router = useRouter();
   const merge = tool.operation === "merge";
   const split = tool.operation === "split";
   const [files, setFiles] = useState<File[]>([]);
@@ -74,6 +75,7 @@ export function PdfToolForm({ tool, canViewDocuments = false }: { tool: PdfTool;
       const outputs = data.getAll("results");
       if (!entries.length || outputs.length !== entries.length || !outputs.every(file => file instanceof File)) throw new Error("Respons PDF tidak lengkap.");
       setResults(entries.map((entry, i) => ({ ...entry, name: basename(entry.name), file: outputs[i] })));
+      if (canViewDocuments) router.refresh();
     } catch (error) {
       setError(error instanceof Error && error.name !== "TimeoutError" ? error.message : "Waktu pemrosesan habis. Coba dengan PDF lebih kecil.");
     } finally { submitting.current = false; setBusy(false); }
@@ -153,7 +155,7 @@ export function PdfToolForm({ tool, canViewDocuments = false }: { tool: PdfTool;
       {error && <p role="alert" className="mt-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900">{error}</p>}
     </form>
     {results.length > 0 && <section aria-labelledby="pdf-results" className="space-y-3 rounded-xl border bg-card p-4 sm:p-6">
-      <h2 id="pdf-results" className="font-semibold">Hasil siap diunduh</h2><p className="text-sm text-muted-foreground">Perubahan nama di bawah hanya berlaku untuk unduhan. {canViewDocuments && <>Untuk mengganti nama yang tersimpan, buka <Link href={PDF_DOCUMENTS_PATH} className="font-medium underline underline-offset-2">Daftar Dokumen</Link>.</>}</p>
+      <h2 id="pdf-results" className="font-semibold">Hasil siap diunduh</h2><p className="text-sm text-muted-foreground">Perubahan nama di bawah hanya berlaku untuk unduhan. {canViewDocuments && <>Untuk mengganti nama yang tersimpan, buka <a href={`#${PDF_DOCUMENTS_ANCHOR}`} className="font-medium underline underline-offset-2">Daftar Dokumen</a>.</>}</p>
       {results.map((result, i) => <div key={i} className="space-y-2 rounded-lg border p-3">
         <label htmlFor={`pdf-name-${i}`} className="text-sm font-medium">Nama hasil {results.length > 1 ? i + 1 : "PDF"}</label>
         <div className="flex items-center gap-2"><Input id={`pdf-name-${i}`} maxLength={130} value={result.name} onChange={event => setResults(results.map((item, index) => index === i ? {...item, name:event.target.value} : item))} /><span className="text-sm text-muted-foreground">.pdf</span></div>
@@ -161,6 +163,6 @@ export function PdfToolForm({ tool, canViewDocuments = false }: { tool: PdfTool;
         <Button type="button" variant="outline" onClick={() => download(result)}><Download aria-hidden="true" />Unduh PDF{results.length > 1 ? ` ${i + 1}` : ""}</Button>
       </div>)}
     </section>}
-    <p className="text-xs leading-relaxed text-muted-foreground">{(merge || split) && "Pratinjau dibuat di peramban; berkas baru dikirim saat Anda menekan tombol proses. "}Pemrosesan berlangsung di server DKPP tanpa mengirim berkas ke layanan AI eksternal. Hanya PDF hasil yang disimpan, bukan berkas sumber. {canViewDocuments && <Link href={PDF_DOCUMENTS_PATH} className="font-medium underline underline-offset-2">Buka Daftar Dokumen</Link>}</p>
+    <p className="text-xs leading-relaxed text-muted-foreground">{(merge || split) && "Pratinjau dibuat di peramban; berkas baru dikirim saat Anda menekan tombol proses. "}Pemrosesan berlangsung di server DKPP tanpa mengirim berkas ke layanan AI eksternal. Hanya PDF hasil yang disimpan, bukan berkas sumber. {canViewDocuments && <a href={`#${PDF_DOCUMENTS_ANCHOR}`} className="font-medium underline underline-offset-2">Buka Daftar Dokumen</a>}</p>
   </div>;
 }

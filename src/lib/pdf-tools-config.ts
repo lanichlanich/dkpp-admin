@@ -3,6 +3,8 @@ export const PDF_TOOLS_MAX_FILES = 8;
 export const PDF_TOOLS_MAX_PAGES = 150;
 export const PDF_TARGET_ONE_MB = 1_000_000;
 export const PDF_DOCUMENTS_MENU = "pdf-tools-documents";
+export const PDF_DOCUMENTS_ANCHOR = "daftar-dokumen";
+export const PDF_DOCUMENTS_FALLBACK_TOOL = "compress-pdf";
 export const PDF_DOCUMENTS_PATH = "/dashboard/tools/daftar-dokumen";
 export const pdfTools = [
   { operation: "compress", slug: "compress-pdf", label: "Compress PDF", description: "Perkecil ukuran PDF, termasuk hasil scan.", action: "Kompres PDF" },

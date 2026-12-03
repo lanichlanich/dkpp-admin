@@ -59,7 +59,10 @@ try {
     save(owner, title), save(other, otherTitle), save(operationOnly, "Kompres Tanpa Riwayat.pdf"),
   ]);
   const documentUrl = `/api/tools/documents/${doc.id}`;
-  const pageUrl = "/dashboard/tools/daftar-dokumen";
+  const pageUrl = "/dashboard/tools/compress-pdf";
+  const oldPage = "/dashboard/tools/daftar-dokumen";
+  const inline = /<section[^>]+id="daftar-dokumen"/;
+  await expectStatus(await request(`/api/tools/pdf/compress`, owner, "POST"), 403);
   await expectStatus(await request(documentUrl), 401);
   for (const method of ["GET", "PATCH", "DELETE"]) {
     const body = method === "PATCH" ? { name: "Bukan Milik Anda" } : undefined;
@@ -67,18 +70,24 @@ try {
     await expectStatus(await request(documentUrl, administrator, method, body), 404);
     await expectStatus(await request(`/api/tools/documents/${operationDoc.id}`, operationOnly, method, body), 403);
   }
-  const deniedPage = await request(pageUrl, operationOnly);
-  if (deniedPage.status === 200) {
-    // Next can start streaming the dashboard shell before emitting the redirect.
-    const html = await deniedPage.text();
-    assert.match(html, /NEXT_REDIRECT[^<]+\/dashboard\/tools\/compress-pdf/);
-    assert.ok(!html.includes("Kompres Tanpa Riwayat.pdf"));
-  } else {
-    assert.ok([303, 307, 308].includes(deniedPage.status), `List without history permission returned ${deniedPage.status}`);
-  }
+  const uploadOnly = await (await expectStatus(await request(pageUrl, operationOnly), 200)).text();
+  assert.match(uploadOnly, /id="pdf-input"/);
+  assert.doesNotMatch(uploadOnly, inline);
   const body = await (await expectStatus(await request(pageUrl, owner), 200)).text();
-  assert.ok(body.includes("Daftar Dokumen") && body.includes(title));
+  assert.match(body, inline);
+  assert.ok(body.includes(title));
   assert.ok(!body.includes(otherTitle) && !body.includes(otherDoc.id));
+  assert.doesNotMatch(body, /id="pdf-input"/);
+  for (const slug of ["compress-pdf", "merge-pdf", "split-pdf"]) {
+    const adminPage = await (await expectStatus(await request(`/dashboard/tools/${slug}`, administrator), 200)).text();
+    assert.match(adminPage, inline);
+    assert.ok(adminPage.indexOf('id="pdf-input"') >= 0 && adminPage.indexOf('id="pdf-input"') < adminPage.search(inline));
+    assert.doesNotMatch(adminPage, /href="\/dashboard\/tools\/daftar-dokumen"/);
+    assert.ok(!adminPage.includes(title));
+  }
+  const legacyPage = await request(oldPage, owner);
+  if (legacyPage.status === 200) assert.match(await legacyPage.text(), /NEXT_REDIRECT[^<]+\/dashboard\/tools\/compress-pdf/);
+  else assert.match(legacyPage.headers.get("location"), /\/dashboard\/tools\/compress-pdf#daftar-dokumen$/);
   const otherPage = await (await expectStatus(await request(pageUrl, other), 200)).text();
   assert.ok(otherPage.includes(otherTitle) && !otherPage.includes(title));
   const attachment = await expectStatus(await request(documentUrl, owner), 200);

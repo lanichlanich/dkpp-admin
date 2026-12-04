@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import { normalizeKgbSource, kgbImportPatch, kgbSourceType } from '../src/lib/kgb-source-fields.ts';
+const base = {nip:'199001012020011001',gajiLama:'4042500',pejabatKgbLama:'Camat Contoh',nomorKgbLama:'800/001',tglKgbLama:'2024-12-05',tmtKgbLama:'2025-01-01',mkgTahunLama:'16',mkgBulanLama:'0',tmtKgbBaru:'2027-01-01'};
+assert.deepEqual(normalizeKgbSource({...base,nomorSurat:'do not apply'}),base);
+assert.deepEqual(normalizeKgbSource({...base,gajiLama:'-1',tglKgbLama:'2025-02-29',mkgTahunLama:'33',nip:'not digit',tmtKgbBaru:'2024-01-01'}),{pejabatKgbLama:base.pejabatKgbLama,nomorKgbLama:base.nomorKgbLama,tmtKgbLama:base.tmtKgbLama,mkgBulanLama:'0'});
+assert.equal(kgbImportPatch(base,'other',true),null);
+assert.equal(kgbImportPatch(base,'',false),null);
+assert.deepEqual(kgbImportPatch(base,'',true),{...base,mkgTahunBaru:'18',mkgBulanBaru:'0'});
+assert.equal(kgbImportPatch({...base,tmtKgbBaru:''},base.nip,true).mkgTahunBaru,undefined);
+assert.equal(kgbSourceType(Buffer.from('%PDF-1.7'),'application/pdf'),'application/pdf');
+assert.equal(kgbSourceType(Buffer.from('%PDF-1.7'),'image/png'),null);
+assert.equal(kgbSourceType(Buffer.from('bad'),'application/pdf'),null);
+console.log('PASS KGB: validated fields, employee mismatch, current versus historical MKG, and file signature');

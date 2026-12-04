@@ -25,6 +25,7 @@ import {
 import { cn } from "@/lib/utils";
 import { LetterNumberField } from "@/components/letters/letter-number-field";
 import { letterClassificationDefaults } from "@/lib/letter-classification";
+import { KGB_SOURCE_MAX_BYTES, kgbImportPatch, kgbSourceLabels, normalizeKgbSource, type KgbSourceFields } from "@/lib/kgb-source-fields";
 import type { KgbInput } from "@/lib/kgb-validation";
 
 type FormValues = {
@@ -131,6 +132,62 @@ function EmployeeSelect({ employees, value, disabled, invalid, onChange }: { emp
   );
 }
 
+function KgbSourceUpload({ employees, selectedNip, disabled, onApply }: {
+  employees: KgbEmployee[]; selectedNip: string; disabled: boolean;
+  onApply: (values: Partial<FormValues>) => void;
+}) {
+  const [file, setFile] = useState<File>();
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [fields, setFields] = useState<KgbSourceFields>();
+  const [message, setMessage] = useState("");
+  const [applied, setApplied] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+  const matched = employees.find(employee => employee.nip === fields?.nip);
+  const patch = fields ? kgbImportPatch(fields, selectedNip, !!matched) : null;
+
+  async function read() {
+    if (!file || !consent || disabled || request.current) return;
+    if (!file.size || file.size > KGB_SOURCE_MAX_BYTES) { setMessage("Pilih dokumen dengan ukuran maksimal 4 MB."); return; }
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(true); setMessage(""); setFields(undefined); setApplied(false); setConsent(false);
+    try {
+      const response = await fetch("/api/kgb/extract-source", { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream", "X-KGB-OpenAI-Consent": "yes" }, body: file, signal: controller.signal });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !payload?.fields) throw new Error(payload?.message ?? "Dokumen gagal dibaca. Isi kolom secara manual.");
+      setFields(normalizeKgbSource(payload.fields));
+    } catch (error) {
+      if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : "Dokumen gagal dibaca. Isi kolom secara manual.");
+    } finally { request.current = null; if (!controller.signal.aborted) setBusy(false); }
+  }
+
+  return <Card>
+    <CardHeader><CardTitle>Unggah SK KGB lama (opsional)</CardTitle><CardDescription>PDF, JPG, atau PNG, maksimal 4 MB. Anda juga bisa langsung mengisi formulir secara manual.</CardDescription></CardHeader>
+    <CardContent className="space-y-3">
+      <Label htmlFor="kgb-source-file">Dokumen KGB lama</Label>
+      <Input id="kgb-source-file" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" disabled={disabled || busy} onChange={event => { setFile(event.target.files?.[0]); setConsent(false); setFields(undefined); setApplied(false); setMessage(""); }} />
+      <label className="flex items-start gap-2 text-sm text-muted-foreground"><input type="checkbox" className="mt-1" checked={consent} disabled={!file || disabled || busy} onChange={event => setConsent(event.target.checked)} /><span>Saya berwenang mengirim dokumen ini beserta data pegawai di dalamnya ke OpenAI untuk dibaca. Berkas sumber tidak disimpan di arsip DKPP-Admin.</span></label>
+      <Button type="button" variant="outline" onClick={read} disabled={!file || !consent || disabled || busy}>{busy && <LoaderCircle className="animate-spin" />}{busy ? "Membaca dokumen…" : "Baca dengan OpenAI"}</Button>
+      {busy && <p role="status" className="text-sm text-muted-foreground">Anda tetap bisa mengisi form secara manual.</p>}
+      {message && <p role="alert" className="text-sm text-destructive">{message}</p>}
+      {fields && !applied && <div className="space-y-3 rounded-lg border p-3">
+        <p className="text-sm font-medium">Periksa hasil pembacaan sebelum menerapkan.</p>
+        {matched && <p className="text-sm">Pegawai di DKPP-Admin: {matched.name}</p>}
+        <dl className="grid gap-2 text-sm sm:grid-cols-2">{Object.entries(kgbSourceLabels).map(([key, label]) => {
+          const value = fields[key as keyof KgbSourceFields];
+          return value ? <div key={key} className="min-w-0"><dt className="text-muted-foreground">{label}</dt><dd className="break-words">{key === "gajiLama" ? formatRupiah(Number(value)) : value}</dd></div> : null;
+        })}{patch?.mkgTahunBaru !== undefined && <div><dt className="text-muted-foreground">Usulan MKG baru</dt><dd>{patch.mkgTahunBaru} tahun {patch.mkgBulanBaru !== undefined ? `${patch.mkgBulanBaru} bulan` : "(bulan isi manual)"}</dd></div>}</dl>
+        {!patch && <p role="status" className="text-sm text-muted-foreground">{matched ? "NIP berbeda dari pegawai yang sedang dipilih. Cocokkan pegawai atau isi manual." : "NIP tidak terbaca atau tidak cocok dengan PNS aktif. Periksa dokumen atau isi manual."}</p>}
+        <Button type="button" disabled={!patch || disabled} onClick={() => { if (patch) { onApply(patch); setApplied(true); } }}>Isi form dari hasil baca</Button>
+        <p className="text-xs text-muted-foreground">Hanya kolom yang terbaca atau diusulkan yang diganti. Nomor dan tanggal surat baru tetap diisi sendiri.</p>
+      </div>}
+      {applied && <p role="status" className="text-sm text-muted-foreground">Data masuk ke form dan masih bisa diedit. Cocokkan dengan dokumen sebelum menyimpan.</p>}
+    </CardContent>
+  </Card>;
+}
+
 export function KgbForm({ employees, signatories, initialInput, editing, modal }: {
   employees: KgbEmployee[];
   signatories: SignatoryOption[];
@@ -218,6 +275,11 @@ export function KgbForm({ employees, signatories, initialInput, editing, modal }
   return (
     <form ref={formRef} onSubmit={submit} className={modal ? "flex min-h-0 flex-1 flex-col" : ""} noValidate>
       <div className={cn("space-y-5", modal && "min-h-0 flex-1 overflow-y-auto overscroll-contain bg-zinc-50 px-4 py-5 sm:px-6")}>
+        {!editing && <KgbSourceUpload employees={employees} selectedNip={values.nip} disabled={submitting} onApply={patch => {
+          modal?.onDirty();
+          setValues(current => ({ ...current, ...patch }));
+          setErrors(current => Object.fromEntries(Object.entries(current).filter(([key]) => !(key in patch))));
+        }} />}
         <Card>
           <CardHeader className="border-b">
             <CardTitle>1. Pegawai dan surat</CardTitle>
